@@ -24,7 +24,7 @@ import pandas as pd
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from hw.data import InkArrays, InkEval, MathWritingParquet, MixedTrain, MixSampler, make_collate  # noqa: E402
+from hw.data import InkArrays, InkEval, MathWritingParquet, MixedTrain, MixSampler, load_hard_weights, make_collate  # noqa: E402
 from hw.latex_tok import from_texo, to_texo  # noqa: E402
 from hw.metrics import scores  # noqa: E402
 from hw.model import load, loss_fn, predict  # noqa: E402
@@ -120,9 +120,14 @@ def main():
                     help="encode stroke time/direction/ink as RGB; render official valid/test from InkML")
     ap.add_argument("--color-mix", type=float, default=1.0,
                     help="with --color-strokes, fraction of ink renders that keep colour (rest greyscale InkML)")
+    ap.add_argument("--hard-weights", help="CSV from scripts/mine_hard_cases.py (train split): oversample hard human samples")
+    ap.add_argument("--hard-mult", type=float, default=3.0, help="sampling weight of samples with CER>0")
+    ap.add_argument("--hard-floor", type=float, default=1.0, help="minimum sampling weight")
     ap.add_argument("--eval-plain-images", action="store_true",
                     help="also evaluate beam search on greyscale InkML and deepcopy parquet images")
     args = ap.parse_args()
+    if args.hard_weights and not args.ink_dir:
+        raise SystemExit("--hard-weights requires --ink-dir (it feeds MixSampler)")
     random.seed(args.seed); np.random.seed(args.seed); torch.manual_seed(args.seed)
     torch.backends.cudnn.benchmark = True
     out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
@@ -163,7 +168,13 @@ def main():
         synth = InkArrays(args.ink_dir, "synthetic") if Path(args.ink_dir, "synthetic_meta.parquet").exists() else None
         train = MixedTrain(train, hinks, synth, args.human_image_prob, args.aug_strength,
                            color=args.color_strokes, color_mix=args.color_mix)
-        sampler = MixSampler(train, args.synth_ratio, args.seed)
+        hard_w = None
+        if args.hard_weights:
+            hard_w = load_hard_weights(args.hard_weights, train.human.sample_id, args.hard_mult, args.hard_floor)
+            n_hard = int((hard_w > 1.0).sum())
+            print(f"hard weights: {n_hard} hard / {len(hard_w) - n_hard} easy of {len(hard_w)}, "
+                  f"mean weight {hard_w.mean():.3f} (mult {args.hard_mult}, floor {args.hard_floor})", flush=True)
+        sampler = MixSampler(train, args.synth_ratio, args.seed, human_weights=hard_w)
         print(f"mixed train: human {train.n_h} (with ink {(train.h2ink >= 0).sum()}), synthetic pool {train.n_s}, "
               f"per epoch {len(sampler)} samples, color={args.color_strokes} mix={args.color_mix} "
               f"p_img={train.p_img}", flush=True)

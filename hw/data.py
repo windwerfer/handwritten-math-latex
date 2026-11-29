@@ -194,13 +194,41 @@ class MixedTrain(torch.utils.data.Dataset):
         return self.human[i]
 
 
+def weight_from_cer(cer, hard_mult=3.0, floor=1.0) -> float:
+    """Sampling weight from a per-sample CER: missing/NaN -> 1, cer == 0 -> 1, cer > 0 -> hard_mult;
+    every weight is at least `floor`."""
+    if cer is None or (isinstance(cer, float) and math.isnan(cer)):
+        w = 1.0
+    else:
+        w = hard_mult if cer > 0 else 1.0
+    return max(float(floor), w)
+
+
+def load_hard_weights(path, sample_ids, hard_mult=3.0, floor=1.0) -> np.ndarray:
+    """Weights aligned to `sample_ids` from a scripts/mine_hard_cases.py CSV (sample_id, cer, ...).
+    Sample ids absent from the CSV get the unmined weight."""
+    df = pd.read_csv(path, usecols=["sample_id", "cer"], dtype={"sample_id": str})
+    cer = dict(zip(df["sample_id"], df["cer"]))
+    return np.array([weight_from_cer(cer.get(str(s)), hard_mult, floor) for s in sample_ids], dtype=np.float64)
+
+
 class MixSampler(torch.utils.data.Sampler):
     """Each epoch: every human sample once + synth_ratio * n_human synthetic samples drawn
-    without replacement (fresh draw each epoch), shuffled together."""
+    without replacement (fresh draw each epoch), shuffled together.
+    With human_weights (len n_h), the human part is instead n_h draws *with replacement*
+    with probability proportional to the weights (hard-case oversampling); epoch length is unchanged."""
 
-    def __init__(self, ds: MixedTrain, synth_ratio=1.0, seed=0):
+    def __init__(self, ds: MixedTrain, synth_ratio=1.0, seed=0, human_weights=None):
         self.ds, self.ratio, self.epoch, self.seed = ds, synth_ratio, 0, seed
         self.n_syn = min(ds.n_s, int(round(ds.n_h * synth_ratio)))
+        self.p = None
+        if human_weights is not None:
+            w = np.asarray(human_weights, dtype=np.float64)
+            if w.shape != (ds.n_h,):
+                raise ValueError(f"human_weights shape {w.shape} != ({ds.n_h},)")
+            if not np.all(np.isfinite(w)) or (w < 0).any() or w.sum() <= 0:
+                raise ValueError("human_weights must be finite, non-negative, with positive sum")
+            self.p = w / w.sum()
 
     def __len__(self):
         return self.ds.n_h + self.n_syn
@@ -208,8 +236,10 @@ class MixSampler(torch.utils.data.Sampler):
     def __iter__(self):
         rng = np.random.default_rng(self.seed + self.epoch); self.epoch += 1
         syn = self.ds.n_h + rng.choice(self.ds.n_s, size=self.n_syn, replace=False) if self.n_syn else np.array([], int)
-        idx = np.concatenate([np.arange(self.ds.n_h), syn]); rng.shuffle(idx)
+        hum = np.arange(self.ds.n_h) if self.p is None else rng.choice(self.ds.n_h, size=self.ds.n_h, replace=True, p=self.p)
+        idx = np.concatenate([hum, syn]); rng.shuffle(idx)
         return iter(idx.tolist())
+
 
 class InkEval(torch.utils.data.Dataset):
     """Official valid/test rows (labels and sample_ids from the parquet split) rendered

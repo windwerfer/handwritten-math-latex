@@ -16,3 +16,9 @@ def scores(preds: list[str], refs: list[str]) -> dict:
         em += ps == rs
     return {"n": len(refs), "cer": ce / max(cn, 1), "token_error_rate": te / max(tn, 1),
             "exact_match": em / max(len(refs), 1)}
+
+
+def sample_cer(pred: str, ref: str) -> tuple[float, bool]:
+    """Single-sample (cer, exact_match) with the same canonicalisation as `scores`."""
+    ps, rs = "".join(tokens(pred)), "".join(tokens(ref))
+    return Levenshtein.distance(ps, rs) / max(len(rs), 1), ps == rs

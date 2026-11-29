@@ -148,7 +148,9 @@ fp16 is the safe default (about 40 MB, identical to PyTorch on both samples). Th
 
 ## Status: v5 is the shipped default
 
-v5 is the current default model for both stroke input and photos/scans. Weekly Kaggle GPU quota is exhausted until Saturday 28 Nov 2026, 01:00 Europe/Berlin. The next run should continue from v5-best for more epochs (valid was still improving at epoch 3). After that, the roadmap is distillation from TexTeller 3 and hard-case oversampling.
+v5 is the current default model for both stroke input and photos/scans. A v6 continue-from-v5 run (5 epochs, lr 1.5e-5) was **rejected**: official-test beam 4 fell on every domain (colour 63.91% → 63.64%, grey InkML 63.80% → 63.78%, photos 63.72% → 63.23%). Details: `results/kaggle_v6/SUMMARY.md`.
+
+v7 (from v5-best) oversamples hard human training cases (CER>0 at 3×, train-split mining only) with a more conservative schedule (lr 1e-5, 3 epochs). Kernel: `kaggle/v7_kernel` (`windwerfer/handwriter-texo-v7-hard-cases`). After that, the roadmap is distillation from TexTeller 3.
 
 ## Licence
 
@@ -197,9 +199,9 @@ python scripts/train.py --out runs/smoke --train-limit 48 --valid-limit 8 --test
   --epochs 1 --max-steps 12 --batch-size 4 --eval-batch-size 4 --warmup 2 --lr 2e-5 --workers 0 --no-save
 ```
 
-Full training is done on Kaggle (Tesla T4 GPUs). Kernel definitions live in `kaggle/kernel` (v2), `kaggle/eval_kernel` (v2 full-test eval), `kaggle/v3_kernel` (v3), `kaggle/v4_kernel` (v4 stroke-colour), and `kaggle/v5_kernel` (v5 mixed colour/grey + raster images). Those datasets and kernels are private. To run your own copy, point the `kaggle/*-metadata.json` files at your account, upload a dataset of code and data, and push the kernel with `kaggle kernels push -p kaggle/v5_kernel`.
+Full training is done on Kaggle (Tesla T4 GPUs). Kernel definitions live in `kaggle/kernel` (v2), `kaggle/eval_kernel` (v2 full-test eval), `kaggle/v3_kernel` (v3), `kaggle/v4_kernel` (v4 stroke-colour), and `kaggle/v5_kernel` (v5 mixed colour/grey + raster images), `kaggle/v6_kernel` (rejected continue), and `kaggle/v7_kernel` (hard-case oversampling). Those datasets and kernels are private. To run your own copy, point the `kaggle/*-metadata.json` files at your account, upload a dataset of code and data, and push the kernel with `kaggle kernels push -p kaggle/v5_kernel`.
 
-Useful `scripts/train.py` flags: `--time-budget-h`, `--beams 1 4`, `--final-full-valid`, `--ink-dir` and `--synth-ratio` for human+synthetic mixing, `--color-strokes` to encode stroke time/direction as RGB and render valid/test from InkML, `--color-mix` (fraction of ink renders that stay in colour; the rest are greyscale InkML), `--human-image-prob` (fraction of human samples that use official raster images), `--eval-plain-images` (final greyscale InkML + deepcopy evals), and `--data-parallel`. BatchNorm running statistics stay frozen during fine-tuning unless you pass `--bn-train` (small batches can wreck them).
+Useful `scripts/train.py` flags: `--time-budget-h`, `--beams 1 4`, `--final-full-valid`, `--ink-dir` and `--synth-ratio` for human+synthetic mixing, `--color-strokes` to encode stroke time/direction as RGB and render valid/test from InkML, `--color-mix` (fraction of ink renders that stay in colour; the rest are greyscale InkML), `--human-image-prob` (fraction of human samples that use official raster images), `--eval-plain-images` (final greyscale InkML + deepcopy evals), `--hard-weights` (CSV from `scripts/mine_hard_cases.py`; oversample train samples with CER>0), and `--data-parallel`. BatchNorm running statistics stay frozen during fine-tuning unless you pass `--bn-train` (small batches can wreck them).
 
 The training loop computes the cross-entropy loss itself, so it is not tied to one `transformers` version (VisionEncoderDecoder label shifting differs across releases).
 

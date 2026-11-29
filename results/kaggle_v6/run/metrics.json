@@ -1,0 +1,174 @@
+{
+  "args": {
+    "data": "/tmp/mathwriting",
+    "model": "models/v5best",
+    "out": "/kaggle/working/run",
+    "train_limit": null,
+    "valid_limit": 2000,
+    "test_limit": null,
+    "epochs": 5,
+    "max_steps": 0,
+    "time_budget_h": 8.3,
+    "batch_size": 32,
+    "eval_batch_size": 128,
+    "lr": 1.5e-05,
+    "warmup": 300,
+    "max_len": 256,
+    "beams": [
+      1,
+      4
+    ],
+    "length_penalty": 0.0,
+    "final_full_valid": true,
+    "workers": 3,
+    "skip_zeroshot": true,
+    "no_save": false,
+    "data_parallel": false,
+    "bn_train": false,
+    "freeze_encoder": false,
+    "seed": 0,
+    "ink_dir": "/tmp/inks",
+    "synth_ratio": 1.0,
+    "human_image_prob": 0.4,
+    "aug_strength": 1.0,
+    "color_strokes": true,
+    "color_mix": 0.7,
+    "eval_plain_images": true
+  },
+  "mix": {
+    "human": 229864,
+    "human_with_ink": 229864,
+    "synthetic_pool": 396013,
+    "per_epoch": 459728
+  },
+  "plan": {
+    "min_per_epoch": 92.3,
+    "steps_per_epoch": 14366,
+    "epochs": 5,
+    "total": 71830
+  },
+  "valid": [
+    {
+      "epoch": 0,
+      "step": 14366,
+      "elapsed_min": 82.3,
+      "n": 2000,
+      "cer": 0.0539800944600977,
+      "token_error_rate": 0.04749322022112509,
+      "exact_match": 0.7305,
+      "beams": 1,
+      "seconds": 24.7
+    },
+    {
+      "epoch": 1,
+      "step": 28732,
+      "elapsed_min": 164.5,
+      "n": 2000,
+      "cer": 0.05286522206231123,
+      "token_error_rate": 0.04724984354356442,
+      "exact_match": 0.738,
+      "beams": 1,
+      "seconds": 21.5
+    },
+    {
+      "epoch": 2,
+      "step": 43098,
+      "elapsed_min": 247.4,
+      "n": 2000,
+      "cer": 0.0488922222447449,
+      "token_error_rate": 0.0424170780891454,
+      "exact_match": 0.754,
+      "beams": 1,
+      "seconds": 21.0
+    },
+    {
+      "epoch": 3,
+      "step": 57464,
+      "elapsed_min": 332.4,
+      "n": 2000,
+      "cer": 0.04765572740356354,
+      "token_error_rate": 0.04224323760517349,
+      "exact_match": 0.7565,
+      "beams": 1,
+      "seconds": 21.2
+    },
+    {
+      "epoch": 4,
+      "step": 71830,
+      "elapsed_min": 416.3,
+      "n": 2000,
+      "cer": 0.04676382948533436,
+      "token_error_rate": 0.04168694805646339,
+      "exact_match": 0.7565,
+      "beams": 1,
+      "seconds": 21.2
+    }
+  ],
+  "best_valid": {
+    "epoch": 4,
+    "n": 2000,
+    "cer": 0.04676382948533436,
+    "token_error_rate": 0.04168694805646339,
+    "exact_match": 0.7565,
+    "beams": 1,
+    "seconds": 21.2
+  },
+  "train_seconds": 24976.1,
+  "epochs_done": 5,
+  "test_finetuned_beam1": {
+    "n": 7644,
+    "cer": 0.0728702738557756,
+    "token_error_rate": 0.05450597831823048,
+    "exact_match": 0.6322605965463108,
+    "beams": 1,
+    "seconds": 83.5
+  },
+  "test_finetuned_beam4": {
+    "n": 7644,
+    "cer": 0.07079553332302613,
+    "token_error_rate": 0.0525458739803688,
+    "exact_match": 0.6364468864468864,
+    "beams": 4,
+    "seconds": 89.6
+  },
+  "valid_full_beam1": {
+    "n": 15674,
+    "cer": 0.05305986159897356,
+    "token_error_rate": 0.044405511793472685,
+    "exact_match": 0.739568712517545,
+    "beams": 1,
+    "seconds": 154.5
+  },
+  "test_grey_ink_beam1": {
+    "n": 7644,
+    "cer": 0.07286029914167585,
+    "token_error_rate": 0.05440043423849947,
+    "exact_match": 0.6329147043432758,
+    "beams": 1,
+    "seconds": 45.8
+  },
+  "test_grey_ink_beam4": {
+    "n": 7644,
+    "cer": 0.07098505289092151,
+    "token_error_rate": 0.052530796254692945,
+    "exact_match": 0.6377551020408163,
+    "beams": 4,
+    "seconds": 70.0
+  },
+  "test_deepcopy_beam1": {
+    "n": 7644,
+    "cer": 0.0734089084171625,
+    "token_error_rate": 0.0553277143675648,
+    "exact_match": 0.6270277341705913,
+    "beams": 1,
+    "seconds": 45.1
+  },
+  "test_deepcopy_beam4": {
+    "n": 7644,
+    "cer": 0.07156358630870743,
+    "token_error_rate": 0.053631470229030656,
+    "exact_match": 0.6322605965463108,
+    "beams": 4,
+    "seconds": 69.6
+  }
+}
