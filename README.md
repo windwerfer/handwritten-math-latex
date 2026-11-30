@@ -148,9 +148,7 @@ fp16 is the safe default (about 40 MB, identical to PyTorch on both samples). Th
 
 ## Status: v5 is the shipped default
 
-v5 is the current default model for both stroke input and photos/scans. A v6 continue-from-v5 run (5 epochs, lr 1.5e-5) was **rejected**: official-test beam 4 fell on every domain (colour 63.91% → 63.64%, grey InkML 63.80% → 63.78%, photos 63.72% → 63.23%). Details: `results/kaggle_v6/SUMMARY.md`.
-
-v7 (from v5-best) oversamples hard human training cases (CER>0 at 3×, train-split mining only) with a more conservative schedule (lr 1e-5, 3 epochs). Kernel: `kaggle/v7_kernel` (`windwerfer/handwriter-texo-v7-hard-cases`). After that, the roadmap is distillation from TexTeller 3.
+v5 is the current default model for both stroke input and photos/scans. Two later fine-tunes from v5-best were **rejected** on the official test set: v6 (plain continue, 5 epochs, lr 1.5e-5) and v7 (hard-case oversampling, 3 epochs, lr 1e-5). Fine-tuning further on MathWriting alone plateaus at about 64% test exact match. Why we stopped, what was tried, and what is still open: [Lessons learned](docs/LESSONS_LEARNED.md).
 
 ## Licence
 

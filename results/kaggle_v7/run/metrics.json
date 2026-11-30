@@ -1,0 +1,155 @@
+{
+  "args": {
+    "data": "/tmp/mathwriting",
+    "model": "models/v5best",
+    "out": "/kaggle/working/run",
+    "train_limit": null,
+    "valid_limit": 2000,
+    "test_limit": null,
+    "epochs": 3,
+    "max_steps": 0,
+    "time_budget_h": 5.0,
+    "batch_size": 32,
+    "eval_batch_size": 128,
+    "lr": 1e-05,
+    "warmup": 300,
+    "max_len": 256,
+    "beams": [
+      1,
+      4
+    ],
+    "length_penalty": 0.0,
+    "final_full_valid": true,
+    "workers": 3,
+    "skip_zeroshot": true,
+    "no_save": false,
+    "data_parallel": false,
+    "bn_train": false,
+    "freeze_encoder": false,
+    "seed": 0,
+    "ink_dir": "/tmp/inks",
+    "synth_ratio": 1.0,
+    "human_image_prob": 0.4,
+    "aug_strength": 1.0,
+    "color_strokes": true,
+    "color_mix": 0.7,
+    "hard_weights": "/kaggle/working/hard_train.csv",
+    "hard_mult": 3.0,
+    "hard_floor": 1.0,
+    "eval_plain_images": true
+  },
+  "mix": {
+    "human": 229864,
+    "human_with_ink": 229864,
+    "synthetic_pool": 396013,
+    "per_epoch": 459728
+  },
+  "plan": {
+    "min_per_epoch": 92.8,
+    "steps_per_epoch": 14366,
+    "epochs": 3,
+    "total": 43098
+  },
+  "valid": [
+    {
+      "epoch": 0,
+      "step": 14366,
+      "elapsed_min": 87.0,
+      "n": 2000,
+      "cer": 0.052926033284008675,
+      "token_error_rate": 0.047771364995480146,
+      "exact_match": 0.732,
+      "beams": 1,
+      "seconds": 24.0
+    },
+    {
+      "epoch": 1,
+      "step": 28732,
+      "elapsed_min": 172.4,
+      "n": 2000,
+      "cer": 0.04945979364725437,
+      "token_error_rate": 0.04457270009039705,
+      "exact_match": 0.75,
+      "beams": 1,
+      "seconds": 21.7
+    },
+    {
+      "epoch": 2,
+      "step": 43098,
+      "elapsed_min": 261.5,
+      "n": 2000,
+      "cer": 0.049986824235298884,
+      "token_error_rate": 0.04419025102565886,
+      "exact_match": 0.75,
+      "beams": 1,
+      "seconds": 21.2
+    }
+  ],
+  "best_valid": {
+    "epoch": 1,
+    "n": 2000,
+    "cer": 0.04945979364725437,
+    "token_error_rate": 0.04457270009039705,
+    "exact_match": 0.75,
+    "beams": 1,
+    "seconds": 21.7
+  },
+  "train_seconds": 15692.1,
+  "epochs_done": 3,
+  "test_finetuned_beam1": {
+    "n": 7644,
+    "cer": 0.07375303605360412,
+    "token_error_rate": 0.055516185938513034,
+    "exact_match": 0.6208791208791209,
+    "beams": 1,
+    "seconds": 85.1
+  },
+  "test_finetuned_beam4": {
+    "n": 7644,
+    "cer": 0.07177305530480232,
+    "token_error_rate": 0.05391040815403404,
+    "exact_match": 0.6250654107796965,
+    "beams": 4,
+    "seconds": 89.2
+  },
+  "valid_full_beam1": {
+    "n": 15674,
+    "cer": 0.05475043644700587,
+    "token_error_rate": 0.04665231210909464,
+    "exact_match": 0.732678320786015,
+    "beams": 1,
+    "seconds": 158.4
+  },
+  "test_grey_ink_beam1": {
+    "n": 7644,
+    "cer": 0.07389766940805059,
+    "token_error_rate": 0.05557649684121647,
+    "exact_match": 0.6172161172161172,
+    "beams": 1,
+    "seconds": 45.9
+  },
+  "test_grey_ink_beam4": {
+    "n": 7644,
+    "cer": 0.07185784037465026,
+    "token_error_rate": 0.05393302474254783,
+    "exact_match": 0.6227106227106227,
+    "beams": 4,
+    "seconds": 69.4
+  },
+  "test_deepcopy_beam1": {
+    "n": 7644,
+    "cer": 0.07544873745056282,
+    "token_error_rate": 0.05666963195271625,
+    "exact_match": 0.6165620094191523,
+    "beams": 1,
+    "seconds": 44.8
+  },
+  "test_deepcopy_beam4": {
+    "n": 7644,
+    "cer": 0.07293510949742403,
+    "token_error_rate": 0.054852766008775235,
+    "exact_match": 0.6208791208791209,
+    "beams": 4,
+    "seconds": 69.3
+  }
+}
