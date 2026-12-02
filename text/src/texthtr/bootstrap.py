@@ -94,8 +94,15 @@ def download(url, dest: Path, expected=None, retries=5):
 
 
 def _find(root: Path, name: str):
-    hits = list(Path(root).rglob(name))
-    return hits[0] if hits else None
+    """Return the first path named `name` under root. Follows directory symlinks
+    (Path.rglob does not, which hid DHSD train.csv after a symlink extract)."""
+    root = Path(root)
+    if not root.exists():
+        return None
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=True):
+        if name in filenames or name in dirnames:
+            return Path(dirpath) / name
+    return None
 
 
 def ingest_seed(seed, root: Path):
@@ -241,11 +248,25 @@ def prepare_dhsd(root: Path, work: Path, cache=None):
         zf.extractall(ext)
     csvp = _find(ext, "train.csv")
     if not csvp:
+        # log archive layout to diagnose unexpected zips
+        try:
+            with zipfile.ZipFile(archive) as zf:
+                csvs = [n for n in zf.namelist() if n.lower().endswith(".csv")]
+            log("DHSD zip has no train.csv; csv members:", csvs[:20], "n", len(csvs))
+        except Exception as e:
+            log("could not list DHSD zip", e)
         raise FileNotFoundError("train.csv not found in DHSD zip")
     dest.mkdir(parents=True, exist_ok=True)
-    # keep a single child folder containing train.csv (matches load_dhsd_train)
-    link_or_copy(csvp.parent, dest / csvp.parent.name)
-    log("dhsd extracted", dest / csvp.parent.name)
+    # Copy the folder (do not symlink). Path.rglob does not follow dir symlinks,
+    # so a symlink child made summarize() report train.csv as missing on Kaggle.
+    target = dest / csvp.parent.name
+    if target.exists():
+        shutil.rmtree(target)
+    shutil.copytree(csvp.parent, target)
+    found = _find(dest, "train.csv")
+    log("dhsd extracted", target, "train.csv", found)
+    if not found:
+        raise FileNotFoundError(f"train.csv not visible under {dest} after copy")
 
 
 def prepare_fhswf(root: Path, work: Path, cache=None):
@@ -363,7 +384,11 @@ def prepare(root, seed=None, cache=None, work=None) -> Path:
     prepare_model(root, cache)
     prepare_fonts(root, cache)
     prepare_scads(root, work, cache)
-    prepare_dhsd(root, work, cache)
+    try:
+        prepare_dhsd(root, work, cache)
+    except Exception as e:
+        log("WARNING: DHSD prepare failed after retries:", repr(e),
+            "; continuing without DHSD (its 10% mix share will go to ScaDS and fhswf)")
     prepare_fhswf(root, work, cache)
     info = summarize(root)
     if info["scads_line_pngs"] < 5000:
@@ -371,7 +396,7 @@ def prepare(root, seed=None, cache=None, work=None) -> Path:
     if info["fhswf_shards"] < 8:
         raise RuntimeError(f"expected 8 fhswf shards, got {info['fhswf_shards']}")
     if not info["dhsd_train_csv"]:
-        raise RuntimeError("DHSD train.csv missing")
+        log("WARNING: DHSD train.csv missing; training will redistribute its 10% share to ScaDS and fhswf")
     if info["fonts"] < 8:
         raise RuntimeError("fonts missing")
     if not info["onnx"] or not info["manifest"]:

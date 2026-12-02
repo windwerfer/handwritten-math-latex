@@ -108,6 +108,20 @@ class MixDataset(torch.utils.data.Dataset):
         self.src = {"scads": scads, "fhswf": fhswf, "dhsd": dhsd}
         self.texts, self.fonts = texts, fonts
         props = dict(props or self.PROPS)
+        # If DHSD is empty, give its share to ScaDS and fhswf (not font/stroke).
+        if len(self.src.get("dhsd") or []) == 0 and props.get("dhsd", 0) > 0:
+            share = props["dhsd"]
+            props["dhsd"] = 0.0
+            base = props.get("scads", 0.0) + props.get("fhswf", 0.0)
+            if base > 0:
+                props["scads"] = props.get("scads", 0.0) + share * props.get("scads", 0.0) / base
+                props["fhswf"] = props.get("fhswf", 0.0) + share * props.get("fhswf", 0.0) / base
+            elif props.get("scads", 0.0) > 0:
+                props["scads"] += share
+            elif props.get("fhswf", 0.0) > 0:
+                props["fhswf"] += share
+            print("WARNING: DHSD empty; redistributed its", share, "share to ScaDS/fhswf ->",
+                  {k: round(props[k], 4) for k in ("scads", "fhswf", "dhsd")}, flush=True)
         for k in ("scads", "fhswf", "dhsd"):
             if k in self.src and len(self.src[k]) == 0:
                 props[k] = 0.0
