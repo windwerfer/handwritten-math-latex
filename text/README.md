@@ -19,7 +19,16 @@ VIRTUAL_ENV=.venv uv pip install onnx onnxruntime pillow opencv-python-headless 
 
 ## Train / eval
 Local: `PYTHONPATH=src .venv/bin/python -m texthtr.train --data-root . --out out --time-budget-h 6.5`.
-Kaggle: `bash scripts/pack_kaggle_dataset.sh`, upload `kaggle/stage/text-htr-v1-data` as private dataset `windwerfer/text-htr-v1-data`
+Kaggle (v1, internet kernel): large dataset uploads currently hang in Kaggle processing, so the kernel
+downloads ScaDS (Zenodo 18301532), fhswf (HF `fhswf/german_handwriting`), DHSD (Zenodo 18743313),
+de-htr-web-v2 (HF `naeyn/de-htr-web-v2`) and 12 OFL fonts (Google Fonts GitHub) at runtime. A tiny
+private dataset `windwerfer/text-htr-v1-seed` carries the writer split manifest, Wikipedia text pool,
+config, and `src.tar.gz`. Thomas/OnHW eval are skipped in-kernel and scored later on the box from the
+exported ONNX. Push `kaggle/v1_kernel` (GPU, internet on, P100 requested) after the seed is ready.
+
+Local dry run of the kernel script: `PYTHONPATH=src .venv/bin/python kaggle/v1_kernel/run.py --prepare-only --seed kaggle/stage/text-htr-v1-seed --cache . --out /tmp/text-htr-dry` then `--smoke-only` or `--max-steps 2 --limit 16 --no-final-eval`.
+
+Kaggle (legacy bundle path, currently hung): `bash scripts/pack_kaggle_dataset.sh`, upload `kaggle/stage/text-htr-v1-data` as private dataset `windwerfer/text-htr-v1-data`
 (`kaggle datasets create -p kaggle/stage/text-htr-v1-data --dir-mode zip`), then push `kaggle/v1_kernel`. `run.py` prints GPU list,
 runs the smoke gate, trains under `--time-budget-h` (default 6.5; capped at 11.2h session reserve; 0.5h eval reserve), then evaluates
 (ScaDS test, OnHW black_h64, Thomas) with `best.pt` and exports `dehtr2_ft_fp32.onnx` (+ int8 best effort; input `image`, output raw `logits`).
@@ -38,7 +47,7 @@ best, so the shipped weights are never worse than baseline on val). White-padded
 | font synth | 12 OFL fonts; 20,938 label texts (826 wiki lines + ScaDS-train/fhswf/DHSD-train transcripts, deduped, val/test texts banned) | 15% (1800) |
 | stroke synth | same texts; glyph skeleton -> elastic warp -> pen width 1.6-3.6px black ink, h64, uncapped width | 15% (1800) |
 
-In this public repo the Wikipedia lines live in `corpus/` (the Kaggle pack script copies them into `data/`). Wikipedia lines: only 826 were downloaded (HTTP 429 during fetch) so the label-text pool leans on real transcripts; rerun the fetch later to enlarge it.
+Wikipedia lines: only 826 were downloaded (HTTP 429 during fetch) so the label-text pool leans on real transcripts; rerun the fetch later to enlarge it.
 Labels: NFC, typographic quotes/dashes/ellipsis -> ASCII, stray foreign accents stripped (é->e), lines with other OOV skipped; alphabet not extended.
 
 ## Held out

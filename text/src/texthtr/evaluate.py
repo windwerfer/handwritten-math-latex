@@ -76,13 +76,20 @@ def run_set(model, name, ids, refs, arrs, alphabet, device):
 
 
 def full_eval(model, root, alphabet, device, scads_limit=None, log=print):
+    root = Path(root)
     sets = {}
     sets["scads_test"] = scads_set(root, "test", scads_limit)
-    sets["onhw_black_h64"] = onhw_set(root)
-    t = thomas_set(root)
-    sets["thomas_black_h64"] = t[:3]
-    if t[3] != t[4]:
-        log(f"WARNING thomas: {t[3]} ink lines vs {t[4]} refs")
+    if (root / "data/onhw").exists():
+        sets["onhw_black_h64"] = onhw_set(root)
+    else:
+        log("skip OnHW eval (not present); score later on the box from the exported weights")
+    if (root / "eval/thomas.xnote").exists() and (root / "eval/sentences_de.txt").exists():
+        t = thomas_set(root)
+        sets["thomas_black_h64"] = t[:3]
+        if t[3] != t[4]:
+            log(f"WARNING thomas: {t[3]} ink lines vs {t[4]} refs")
+    else:
+        log("skip Thomas eval (not present); score later on the box from the exported weights")
     results, preds = {}, []
     for name, (ids, refs, arrs) in sets.items():
         sc, p = run_set(model, name, ids, refs, arrs, alphabet, device)
