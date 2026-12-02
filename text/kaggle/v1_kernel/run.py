@@ -34,44 +34,83 @@ def ensure_pkgs():
 
 
 def locate_seed():
-    cands = []
-    if Path("/kaggle/input").exists():
-        cands += sorted(Path("/kaggle/input").iterdir())
-    cands += [
+    """Return the folder that directly contains split_manifest_v1.json (not a parent of it)."""
+    cands = [
         Path("/kaggle/input/text-htr-v1-seed"),
+        Path("/kaggle/input/datasets/windwerfer/text-htr-v1-seed"),
         Path(__file__).resolve().parent / "seed",
         Path("/workspace/text-htr-train/kaggle/stage/text-htr-v1-seed"),
     ]
     for c in cands:
-        if not c or not c.exists():
-            continue
-        hits = list(c.rglob("split_manifest_v1.json"))
-        if hits:
+        if c and c.exists() and (c / "split_manifest_v1.json").exists():
             return c
+    # search, but return the file's parent, never a higher directory
+    roots = [Path("/kaggle/input")] if Path("/kaggle/input").exists() else []
+    roots += [Path(__file__).resolve().parent, Path("/workspace/text-htr-train")]
+    for root in roots:
+        if not root.exists():
+            continue
+        for hit in root.rglob("split_manifest_v1.json"):
+            return hit.parent
     return None
 
 
 def locate_code(root, seed):
-    for c in (Path("/tmp/texthtr-src"), Path(root) / "src", Path(seed or ".") / "src"):
+    def extract_tarballs(bases):
+        dst = Path("/tmp/texthtr-src")
+        dst.mkdir(parents=True, exist_ok=True)
+        for base in bases:
+            if not base or not Path(base).exists():
+                continue
+            for t in list(Path(base).rglob("src*.tar*")) + list(Path(base).glob("src*.tar*")):
+                try:
+                    with tarfile.open(t) as tf:
+                        tf.extractall(dst)
+                    print("extracted", t, "->", dst, flush=True)
+                except Exception as e:  # noqa
+                    print("extract failed", t, e, flush=True)
+        return dst
+
+    search = [
+        Path("/tmp/texthtr-src"),
+        Path("/tmp/texthtr-src/src"),
+        Path(root) / "src" if root else None,
+        Path(seed) if seed else None,
+        Path(seed) / "src" if seed else None,
+        Path("/kaggle/input/text-htr-v1-seed"),
+        Path("/kaggle/input"),
+        Path(__file__).resolve().parent,
+    ]
+    def find_in(c):
+        if not c or not Path(c).exists():
+            return None
+        c = Path(c)
         if (c / "texthtr" / "train.py").exists():
             return c
-        # extracted tarball may nest
-        for hit in c.rglob("texthtr/train.py") if c.exists() else []:
+        for hit in c.rglob("texthtr/train.py"):
             return hit.parent.parent
-    here = Path(__file__).resolve()
-    for p in [here.parent, here.parents[1] if len(here.parents) > 1 else here.parent, here.parents[2] if len(here.parents) > 2 else here.parent]:
-        if (p / "src" / "texthtr" / "train.py").exists():
-            return p / "src"
-        if (p / "texthtr" / "train.py").exists():
-            return p
-    # last chance: extract any src.tar.gz next to the kernel or in the seed
-    for t in list(Path(seed or ".").rglob("src*.tar*")) + list(here.parent.glob("src*.tar*")):
-        dst = Path("/tmp/texthtr-src")
-        dst.mkdir(exist_ok=True)
-        with tarfile.open(t) as tf:
-            tf.extractall(dst)
-        for hit in dst.rglob("texthtr/train.py"):
-            return hit.parent.parent
+        return None
+
+    for c in search:
+        found = find_in(c)
+        if found:
+            return found
+    extract_tarballs([seed, Path("/kaggle/input"), Path(__file__).resolve().parent, Path(root) if root else None])
+    for c in search + [Path("/tmp/texthtr-src")]:
+        found = find_in(c)
+        if found:
+            return found
+    # debug listing to diagnose mount layout if this still fails
+    inp = Path("/kaggle/input")
+    if inp.exists():
+        print("input tree (depth 4):", flush=True)
+        for p in sorted(inp.rglob("*")):
+            try:
+                rel = p.relative_to(inp)
+                if len(rel.parts) <= 4:
+                    print(" ", rel, flush=True)
+            except Exception:
+                pass
     sys.exit("texthtr package not found (expected src/texthtr in the tiny seed or next to run.py)")
 
 
