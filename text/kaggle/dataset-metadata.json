@@ -1,0 +1,7 @@
+{
+  "title": "text-htr v1 data",
+  "id": "windwerfer/text-htr-v1-data",
+  "licenses": [{"name": "other"}],
+  "isPrivate": true,
+  "description": "Private training/eval bundle for the text-htr v1 de-htr-web-v2 fine-tune. Mixed licences, see LICENSES.md inside. Contains personal eval data (not redistributable)."
+}

@@ -1,0 +1,16 @@
+{
+  "id": "windwerfer/text-htr-v1-finetune-dehtr",
+  "title": "text-htr v1 finetune dehtr",
+  "code_file": "run.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "machine_shape": "NvidiaTeslaP100",
+  "dataset_sources": ["windwerfer/text-htr-v1-data"],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": []
+}
