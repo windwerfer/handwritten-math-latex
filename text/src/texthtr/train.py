@@ -1,4 +1,10 @@
-"""Fine-tune de-htr-web-v2. CTC on log_softmax, AdamW 1e-4, cosine, AMP, early stop on ScaDS val CER."""
+"""Fine-tune de-htr-web-v2. CTC on log_softmax, AdamW 1e-5, cosine, AMP, early stop on ScaDS val CER.
+
+v3 (lr 1e-4, 30% synth, patience 3) early-stopped at init: every epoch raised ScaDS val CER.
+BN is fused into the convs (no running-stat drift). Preprocessing matches the shipped ONNX
+([0,1] white=1, H=64, ImageNet inside the net, CTC blank=0). v4 uses a 10x lower LR, a lower
+encoder LR than the LSTM/CTC head, a frozen CNN for the first epoch, 10% synth, and patience 6.
+"""
 import argparse, json, math, os, shutil, sys, time
 from pathlib import Path
 import numpy as np, torch, torch.nn.functional as F
@@ -17,17 +23,22 @@ def parse(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument("--data-root", default=None)
     p.add_argument("--out", default="out")
-    p.add_argument("--time-budget-h", type=float, default=6.5, help="total wall budget incl. final eval/export")
-    p.add_argument("--eval-reserve-h", type=float, default=0.5)
-    p.add_argument("--epochs", type=int, default=10)
+    p.add_argument("--time-budget-h", type=float, default=2.0, help="total wall budget incl. final eval/export")
+    p.add_argument("--eval-reserve-h", type=float, default=0.25)
+    p.add_argument("--epochs", type=int, default=15)
     p.add_argument("--epoch-size", type=int, default=12000)
     p.add_argument("--bs", type=int, default=32)
-    p.add_argument("--lr", type=float, default=1e-4)
+    p.add_argument("--lr", type=float, default=1e-5)
+    p.add_argument("--encoder-lr-mult", type=float, default=0.1,
+                    help="CNN (conv1+layer1-3) LR multiplier vs --lr for the LSTM/CTC head")
+    p.add_argument("--freeze-encoder-epochs", type=int, default=1,
+                    help="freeze conv1+layer1-3 for this many epochs (head still trains)")
+    p.add_argument("--warmup", type=int, default=100, help="linear warmup steps (0 disables)")
     p.add_argument("--wd", type=float, default=1e-4)
-    p.add_argument("--patience", type=int, default=3)
+    p.add_argument("--patience", type=int, default=6)
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--log-every", type=int, default=25)
-    p.add_argument("--val-every", type=int, default=150, help="steps between cheap val-subset CERs")
+    p.add_argument("--val-every", type=int, default=0, help="steps between cheap val-subset CERs; 0 = epoch-end only")
     p.add_argument("--val-subset", type=int, default=100)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--limit", type=int, default=None, help="cap each source (local smoke)")
@@ -78,6 +89,72 @@ def val_full(model, val, alphabet, device):
     return E.score(list(zip(val.texts, hyps)))
 
 
+ENC_PREFIXES = ("conv1.", "layer1.", "layer2.", "layer3.")
+
+
+def is_encoder_param(name):
+    return name.startswith(ENC_PREFIXES) or name.split(".", 1)[0] in {"conv1", "layer1", "layer2", "layer3"}
+
+
+def set_encoder_trainable(model, flag):
+    n = 0
+    for name, p in model.named_parameters():
+        if is_encoder_param(name):
+            p.requires_grad = flag
+            n += p.numel()
+    return n
+
+
+def make_optimizer(model, lr, wd, encoder_lr_mult):
+    enc, head = [], []
+    for name, p in model.named_parameters():
+        (enc if is_encoder_param(name) else head).append(p)
+    return torch.optim.AdamW(
+        [{"params": enc, "lr": lr * encoder_lr_mult}, {"params": head, "lr": lr}],
+        weight_decay=wd,
+    )
+
+
+def make_scheduler(opt, warm, total):
+    warm = max(0, int(warm))
+
+    def _lr(s):
+        # LambdaLR last_epoch starts at -1 and is incremented before the first get_lr; s is 0 on the first step().
+        if warm > 0 and s < warm:
+            return (s + 1) / warm
+        denom = max(1, total - warm)
+        t = 0.0 if warm <= 0 else min(1.0, (s - warm) / denom)
+        if warm <= 0:
+            t = min(1.0, s / max(1, total))
+        return 0.5 * (1 + math.cos(math.pi * t)) * 0.99 + 0.01
+
+    return torch.optim.lr_scheduler.LambdaLR(opt, _lr)
+
+
+@torch.no_grad()
+def val_ctc_loss(model, val, alphabet, device, n=None):
+    """Mean CTC loss on a val slice (no augmentation). Used for the local LR sanity check and epoch logs."""
+    model.eval()
+    if n is None or n >= len(val):
+        sel = list(range(len(val)))
+    else:
+        sel = list(np.linspace(0, len(val) - 1, n).astype(int))
+    losses, wsum = 0.0, 0
+    bs = 8
+    for s in range(0, len(sel), bs):
+        chunk = sel[s:s + bs]
+        batch = [(val.imgs[i].astype(np.float32) / 255, val.texts[i], "val") for i in chunk]
+        b = D.collate(batch, alphabet)
+        x = b["x"].to(device)
+        frames = b["frames"].to(device)
+        lg = model(x, frames)
+        lp = F.log_softmax(lg.float(), -1).transpose(0, 1)
+        loss = F.ctc_loss(lp, b["targets"].to(device), b["frames"], b["t_len"], blank=0, reduction="mean", zero_infinity=True)
+        losses += float(loss.item()) * len(chunk)
+        wsum += len(chunk)
+    return losses / max(wsum, 1)
+
+
 def main(argv=None):
     a = parse(argv)
     t_start = time.time()
@@ -93,23 +170,32 @@ def main(argv=None):
     model = torch.nn.DataParallel(base) if dev == "cuda" and torch.cuda.device_count() > 1 else base
 
     ds, val, stats = build_data(root, A, alphabet, a.limit, a.epoch_size, a.seed)
-    opt = torch.optim.AdamW(base.parameters(), lr=a.lr, weight_decay=a.wd)
-    steps_per_epoch = a.epoch_size // a.bs
+    steps_per_epoch = max(1, a.epoch_size // a.bs)
     total = steps_per_epoch * a.epochs
-    warm = min(100, total // 10)
-    sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: (s + 1) / warm if s < warm else
-                                              0.5 * (1 + math.cos(math.pi * min(1.0, (s - warm) / max(1, total - warm)))) * 0.99 + 0.01)
+    warm = 0 if a.warmup <= 0 else min(a.warmup, max(1, total // 10))
+    opt = make_optimizer(base, a.lr, a.wd, a.encoder_lr_mult)
+    sched = make_scheduler(opt, warm, total)
+    frozen = a.freeze_encoder_epochs > 0
+    n_enc = set_encoder_trainable(base, not frozen)
+    log(f"lr head {a.lr:.2e} encoder {a.lr * a.encoder_lr_mult:.2e} (x{a.encoder_lr_mult}) "
+        f"freeze_encoder_epochs {a.freeze_encoder_epochs} encoder_params {n_enc:,} warmup {warm} total_steps {total}")
     amp = dev == "cuda"
     scaler = torch.amp.GradScaler("cuda", enabled=amp)
 
     v0 = val_full(base, val, alphabet, dev)
+    v0_loss = val_ctc_loss(base, val, alphabet, dev)
     best = v0["cer"]; best_ep = 0; bad = 0
-    log(f"epoch 0 (init) ScaDS val CER {100*v0['cer']:.2f}% WER {100*v0['wer']:.1f}%")
+    log(f"epoch 0 (init) ScaDS val CER {100*v0['cer']:.2f}% WER {100*v0['wer']:.1f}%  ctc_loss {v0_loss:.4f}")
     torch.save(dict(model=base.state_dict(), alphabet=alphabet, val_cer=best, epoch=0), out / "best.pt")
-    hist = [dict(epoch=0, val_cer=v0["cer"], val_wer=v0["wer"])]
+    hist = [dict(epoch=0, val_cer=v0["cer"], val_wer=v0["wer"], val_ctc_loss=v0_loss)]
     step, stop_reason = 0, "epochs done"
     for ep in range(1, a.epochs + 1):
         ds.epoch = ep
+        want_freeze = ep <= a.freeze_encoder_epochs
+        if want_freeze != frozen:
+            frozen = want_freeze
+            set_encoder_trainable(base, not frozen)
+            log(f"encoder {'frozen' if frozen else 'unfrozen'} at epoch {ep}")
         model.train(); t_ep = time.time(); run = []
         for b in loader(ds, a.bs, a.workers, alphabet):
             if time.time() > train_deadline:
@@ -127,16 +213,21 @@ def main(argv=None):
             scaler.step(opt); scaler.update(); sched.step(); step += 1
             run.append(loss.item())
             if step % a.log_every == 0:
-                log(f"ep {ep} step {step} loss {np.mean(run[-a.log_every:]):.4f} lr {sched.get_last_lr()[0]:.2e} "
+                log(f"ep {ep} step {step} loss {np.mean(run[-a.log_every:]):.4f} lr_enc/head {sched.get_last_lr()[0]:.2e}/{sched.get_last_lr()[-1]:.2e} "
                     f"{(time.time()-t_ep)/len(run):.2f}s/it")
-            if step % a.val_every == 0:
+            if a.val_every and step % a.val_every == 0:
                 log(f"  val-subset({a.val_subset}) CER {100*cer_subset(base, val, alphabet, dev, a.val_subset):.2f}%")
                 model.train()
         else:
             stop_reason = "epochs done"
         v = val_full(base, val, alphabet, dev)
-        hist.append(dict(epoch=ep, step=step, train_loss=float(np.mean(run)) if run else None, val_cer=v["cer"], val_wer=v["wer"]))
-        log(f"epoch {ep} done ({time.time()-t_ep:.0f}s) ScaDS val CER {100*v['cer']:.2f}% WER {100*v['wer']:.1f}%  best {100*best:.2f}%")
+        v_loss = val_ctc_loss(base, val, alphabet, dev)
+        hist.append(dict(epoch=ep, step=step, train_loss=float(np.mean(run)) if run else None,
+                         val_cer=v["cer"], val_wer=v["wer"], val_ctc_loss=v_loss))
+        lrs = sched.get_last_lr()
+        log(f"epoch {ep} done ({time.time()-t_ep:.0f}s) ScaDS val CER {100*v['cer']:.2f}% WER {100*v['wer']:.1f}%  "
+            f"ctc_loss {v_loss:.4f}  best {100*best:.2f}%  lr_enc/head {lrs[0]:.2e}/{lrs[-1]:.2e}  "
+            f"encoder {'frozen' if frozen else 'trainable'}")
         torch.save(dict(model=base.state_dict(), alphabet=alphabet, val_cer=v["cer"], epoch=ep), out / "last.pt")
         if v["cer"] < best:
             best, best_ep, bad = v["cer"], ep, 0

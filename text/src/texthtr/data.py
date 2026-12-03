@@ -102,7 +102,8 @@ def synth_texts(root, A, scads_train, extra, banned):
 
 
 class MixDataset(torch.utils.data.Dataset):
-    PROPS = dict(scads=0.45, fhswf=0.15, dhsd=0.10, font=0.15, stroke=0.15)
+    # v4: synth (font+stroke) cut from 30% to 10%; the 20% goes to real ScaDS/fhswf/DHSD.
+    PROPS = dict(scads=0.55, fhswf=0.20, dhsd=0.15, font=0.05, stroke=0.05)
 
     def __init__(self, scads, fhswf, dhsd, texts, fonts, epoch_size=12000, seed=0, props=None):
         self.src = {"scads": scads, "fhswf": fhswf, "dhsd": dhsd}

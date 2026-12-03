@@ -18,7 +18,7 @@ VIRTUAL_ENV=.venv uv pip install onnx onnxruntime pillow opencv-python-headless 
 - `PYTHONPATH=src .venv/bin/python -m texthtr.smoke . 16` : bigger loader check.
 
 ## Train / eval
-Local: `PYTHONPATH=src .venv/bin/python -m texthtr.train --data-root . --out out --time-budget-h 6.5`.
+Local: `PYTHONPATH=src .venv/bin/python -m texthtr.train --data-root . --out out --time-budget-h 2.0`.
 Kaggle (v1, internet kernel): large dataset uploads currently hang in Kaggle processing, so the kernel
 downloads ScaDS (Zenodo 18301532), fhswf (HF `fhswf/german_handwriting`), DHSD (Zenodo 18743313),
 de-htr-web-v2 (HF `naeyn/de-htr-web-v2`) and 12 OFL fonts (Google Fonts GitHub) at runtime. A tiny
@@ -30,13 +30,16 @@ Local dry run of the kernel script: `PYTHONPATH=src .venv/bin/python kaggle/v1_k
 
 Kaggle (legacy bundle path, currently hung): `bash scripts/pack_kaggle_dataset.sh`, upload `kaggle/stage/text-htr-v1-data` as private dataset `windwerfer/text-htr-v1-data`
 (`kaggle datasets create -p kaggle/stage/text-htr-v1-data --dir-mode zip`), then push `kaggle/v1_kernel`. `run.py` prints GPU list,
-runs the smoke gate, trains under `--time-budget-h` (default 6.5; capped at 11.2h session reserve; 0.5h eval reserve), then evaluates
+runs the smoke gate, trains under `--time-budget-h` (default 2.0; capped at 11.2h session reserve; 0.25h eval reserve), then evaluates
 (ScaDS test, OnHW black_h64, Thomas) with `best.pt` and exports `dehtr2_ft_fp32.onnx` (+ int8 best effort; input `image`, output raw `logits`).
 Outputs in /kaggle/working: best.pt, last.pt, onnx, predictions.jsonl, summary.json, smoke.json.
 
-Recipe: init from v2 ONNX, AdamW lr 1e-4 wd 1e-4, 100-step warmup + cosine, batch 32, fp16 AMP, DataParallel on >1 GPU, 12,000
-samples/epoch, up to 10 epochs, early stop patience 3 on full ScaDS val CER (epoch-0 = zero-shot init counts as the first
-best, so the shipped weights are never worse than baseline on val). White-padded batches use length-packed LSTMs.
+Recipe (v4): init from v2 ONNX, AdamW lr 1e-5 (head) / 1e-6 (CNN encoder) wd 1e-4, 100-step warmup + cosine,
+CNN frozen for the first epoch, batch 32, fp16 AMP, DataParallel on >1 GPU, 12,000 samples/epoch, up to 15 epochs,
+early stop patience 6 on full ScaDS val CER (epoch-0 = zero-shot init counts as the first best). Mix is 55% ScaDS /
+20% fhswf / 15% DHSD / 5% font / 5% stroke (synth cut from 30% to 10%). Time budget 2.0h (0.25h eval reserve),
+well under the 3h cap. White-padded batches use length-packed LSTMs. v3 (lr 1e-4, 30% synth, patience 3) early-stopped
+at init because every epoch raised ScaDS val CER; there was no input/BN mismatch (BN is fused into the convs).
 
 ## Data mix (counted from disk)
 | source | size | share of each batch (samples/epoch) |
